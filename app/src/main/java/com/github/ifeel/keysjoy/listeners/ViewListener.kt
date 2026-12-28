@@ -2,6 +2,7 @@ package com.github.ifeel.keysjoy.listeners
 
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
@@ -26,7 +27,7 @@ class ViewListener(
     )
     private var lastTouchTime = -2000L
     private val scrollFrames = ScrollFrames(
-        { view.postOnAnimation(it) }, { view.removeCallbacks(it) }, mouse::sendScroll
+        { view.postOnAnimation(it) }, { view.removeCallbacks(it) }, mouse::sendScroll, SystemClock::uptimeMillis
     )
     private val hold = Runnable { pad.hold() }
     private var wheel = false
@@ -73,6 +74,7 @@ class ViewListener(
         if (action == MotionEvent.ACTION_DOWN) keyboard.cancelBackgroundTab()
         val index = event.actionIndex
         val down = action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN
+        val braking = action == MotionEvent.ACTION_DOWN && scrollFrames.coasting
         if (down) scrollFrames.stop(flush = false)
         if (action != MotionEvent.ACTION_MOVE) handler.removeCallbacks(hold)
         for (i in 0 until event.pointerCount) {
@@ -86,7 +88,7 @@ class ViewListener(
                     handler.postAtTime(hold, event.eventTime + ViewConfiguration.getLongPressTimeout())
                 }
                 pad.down(event.getPointerId(index), event.getX(index), event.getY(index),
-                    event.eventTime, wheel, button)
+                    event.eventTime, wheel, button, braking)
             }
             MotionEvent.ACTION_MOVE -> pad.move(event.eventTime)
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
@@ -121,5 +123,6 @@ class ViewListener(
     override fun scroll(vertical: Int, horizontal: Int) {
         if (wheel) mouse.sendScroll(vertical, horizontal) else scrollFrames.add(vertical, horizontal)
     }
+    override fun fling(unitsPerSecond: Float) = scrollFrames.fling(unitsPerSecond)
     override fun zoom(steps: Int) = keyboard.zoom(mouse, steps)
 }

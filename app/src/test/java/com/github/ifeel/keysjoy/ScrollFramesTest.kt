@@ -5,12 +5,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ScrollFramesTest {
+    private var time = 0L
     private var pending: Runnable? = null
     private val sent = mutableListOf<Pair<Int, Int>>()
     private val frames = ScrollFrames(
         { assertNull(pending); pending = it },
         { assertSame(pending, it); pending = null },
-        { v, h -> sent += v to h }
+        { v, h -> sent += v to h },
+        { time }
     )
 
     private fun frame() {
@@ -46,5 +48,41 @@ class ScrollFramesTest {
         assertEquals(-51, sent.sumOf { it.first })
         assertEquals(20, sent.sumOf { it.second })
         assertNull(pending)
+    }
+
+    @Test fun coastSlowsAndStopsAtSameDistanceAcrossFrameRates() {
+        for (interval in listOf(8L, 16L, 32L)) {
+            sent.clear()
+            frames.fling(60f)
+            val start = time
+            while (pending != null && time - start < 224) {
+                time += interval
+                frame()
+            }
+            val initial = sent.sumOf { it.first }
+            while (pending != null && time - start < 1200) {
+                time += interval
+                frame()
+            }
+            assertNull(pending)
+            assertFalse(frames.coasting)
+            assertTrue(sent.all { it.first > 0 && it.second == 0 })
+            assertEquals(13, sent.sumOf { it.first })
+            assertTrue(initial > 13 - initial)
+        }
+    }
+
+    @Test fun cancellationAndStalledFramesDropMomentum() {
+        frames.fling(-80f)
+        val stale = requireNotNull(pending)
+        frames.stop(flush = false)
+        stale.run()
+        assertNull(pending)
+        frames.fling(80f)
+        time += 500
+        frame()
+        assertNull(pending)
+        assertFalse(frames.coasting)
+        assertTrue(sent.isEmpty())
     }
 }

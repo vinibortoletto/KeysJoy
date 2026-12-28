@@ -5,12 +5,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class TouchpadTest {
+    private val flings = mutableListOf<Float>()
     private val events = mutableListOf<String>()
     private val pad = Touchpad(5, 300, 300, 50, object : Touchpad.Output {
         override fun click(fingers: Int) { events += "click $fingers" }
         override fun drag(held: Boolean) { events += "drag $held" }
         override fun move(x: Int, y: Int) { events += "move $x $y" }
         override fun scroll(vertical: Int, horizontal: Int) { events += "scroll $vertical $horizontal" }
+        override fun fling(unitsPerSecond: Float) { flings += unitsPerSecond }
         override fun zoom(steps: Int) { events += "zoom $steps" }
     })
 
@@ -319,5 +321,50 @@ class TouchpadTest {
         pad.move(400)
         pad.up(410, 7)
         assertEquals(listOf("scroll -1 0", "move 4 0"), events)
+    }
+
+    private fun swipe(dy: Float, dx: Float = 0f) {
+        start()
+        second()
+        for (i in 1..4) {
+            pad.sample(7, i * dx, i * dy)
+            pad.sample(3, 100f + i * dx, i * dy)
+            pad.move(25L + i * 20)
+        }
+        pad.up(110, 3)
+    }
+
+    @Test fun verticalSwipeCoastsAfterFinalLiftInEitherDirection() {
+        pad.scrollSpeed = 1f
+        swipe(-10f)
+        assertEquals(emptyList<Float>(), flings)
+        pad.up(125, 7)
+        swipe(10f)
+        pad.up(125, 7)
+        assertEquals(2, flings.size)
+        assertEquals(57.5f, flings.first(), 0.01f)
+        assertEquals(-57.5f, flings.last(), 0.01f)
+    }
+
+    @Test fun noCoastAfterPauseSlowSwipeHorizontalMotionOrCancellation() {
+        swipe(10f)
+        pad.up(220, 7)
+        swipe(1.5f)
+        pad.up(125, 7)
+        swipe(2f, 12f)
+        pad.up(125, 7)
+        swipe(-10f)
+        pad.up(125, 7, canceled = true)
+        swipe(10f)
+        pad.cancel()
+        pad.up(125, 7)
+        assertEquals(emptyList<Float>(), flings)
+    }
+
+    @Test fun brakingTouchDoesNotClickOrDrag() {
+        pad.down(7, 0f, 0f, 100, false, false, braking = true)
+        pad.hold()
+        pad.up(150, 7)
+        assertEquals(emptyList<String>(), events)
     }
 }

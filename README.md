@@ -172,6 +172,7 @@ The portrait touchpad and the center panel in landscape use the same gestures.
 | Double-tap-and-hold | Click-and-drag |
 | Two-finger tap | Right click |
 | Two-finger swipe | Scroll vertically or horizontally |
+| Quick two-finger swipe up or down | Lift both fingers to coast. Touch the pad to stop without clicking. |
 | Three-finger tap | Ctrl + left click. Place the pointer over a Chromium link and tap with three fingers to request a background tab. Wait briefly before touching the pad again. A new touch cancels a pending click. |
 | Pinch out / in | Zoom in / out with Ctrl + mouse wheel |
 
@@ -201,7 +202,7 @@ KeysJoy employs multiple layers of smoothing for fluid, stutter-free cursor cont
 
 ### Speed Ramp
 
-Cursor movement starts slow and accelerates over a brief period after touch-down. This provides precision for small adjustments while still allowing fast sweeps. The ramp is disabled during drag operations (long-press drag, double-tap drag) for immediate full-speed response. Two-finger scrolling spreads bursts over up to three display frames and filters small direction changes on both axes. Two-finger swipes are 15% faster than in the previous build at each speed preset. Held Wheel and cursor speeds are unchanged.
+Cursor movement starts slow and accelerates over a brief period after touch-down. This provides precision for small adjustments while still allowing fast sweeps. The ramp is disabled during drag operations (long-press drag, double-tap drag) for immediate full-speed response. Two-finger scrolling spreads bursts over up to three display frames and filters small direction changes on both axes. A fast vertical swipe continues scrolling after release and gradually slows down. For precise placement, pause briefly before lifting. Horizontal scrolling and held Wheel stop on release.
 
 ### Sub-Pixel Precision
 

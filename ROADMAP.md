@@ -11,6 +11,7 @@ See the [README](README.md) for the current controls and layout. Check off tasks
 - [x] 1.5 Verify that a three-finger tap opens a Chromium link in a background tab using Ctrl + left click on the existing two-button pairing.
 - [x] 1.6 Distinguish pinch from scrolling and release synthetic Ctrl on every exit path.
 - [ ] 1.7 Regression-test single and double taps, dragging, haptics and dedicated mouse buttons.
+- [ ] 1.8 Check vertical two-finger inertia on the phone, including tap-to-stop, slow swipes and pausing before release.
 
 ## 2. Keyboard colors
 
@@ -42,7 +43,7 @@ See the [README](README.md) for the current controls and layout. Check off tasks
 - 1.6 Pinch direction and Ctrl release on interrupted scrolling passed in simulation. Check actual zoom sensitivity in Chromium.
 - 2.2 and 3.2 Category and modifier tests, grid dimensions, sticky Super combinations and standalone Super press/release passed. Verify rendered states and the configured Linux launcher on hardware.
 - 4.1–4.3 JVM tests covered the ABNT2 hostname key sequence, Ctrl+T release and 350 ms delay, repeated taps, manual interruption, cancellation on switch, disconnect and failed sends. Check browser timing with focused Chromium on Linux.
-- 5.1 All 41 JVM tests passed. Reviewed the diff and new files. The Gradle wrapper assembled `app/build/outputs/apk/debug/app-debug.apk` and apksigner verified its signature.
+- 5.1 All 46 JVM tests passed. Reviewed the diff and new files. The Gradle wrapper assembled `app/build/outputs/apk/debug/app-debug.apk` and apksigner verified its signature.
 - 5.2–5.3 Installed the debug APK on the Galaxy M14 and verified its checksum. Check both layouts, divider extremes, all four heights, all five speeds, haptics and highlighted keys. Repeat with a fresh pairing. Switch hosts and disconnect during a drag, pinch and YT playback. Confirm no stuck input or resumed typing on reconnect.
 - Landscape follow-up. The packaged layout has a full-height center touchpad with both button rows commented out. The portrait mouse row remains.
 - 1.5 Linux reported the Galaxy M14 5G mouse with two buttons and six padding bits. The new APK advertises three buttons and five padding bits. The revised shortcut below bypasses the missing middle button.
@@ -52,3 +53,4 @@ See the [README](README.md) for the current controls and layout. Check off tasks
 - The user confirmed that three-finger taps open background tabs. KeysJoy presses Ctrl 60 ms before the left click, holds Left for 32 ms and releases Ctrl 60 ms after releasing Left.
 - The user confirmed responsive cursor movement after the startup threshold and speed ramp changes. Bluetooth and display latency remain unmeasured.
 - The user confirmed that scrolling works well on the Galaxy M14 after the contact recovery fix. Two-finger swipes are 15% faster than the first paced version. Tests cover frame pacing, direction changes, contact loss and replacement, and cancellation. An established swipe preserves fractional movement and can continue with one finger after 50 ms and movement beyond touch slop.
+- Inertial scrolling. The user approved the Galaxy M14 build. Simulated upward and downward swipes, frame-rate independence, gradual stopping, braking without clicks, pause, slow motion and cancellation passed.
