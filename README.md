@@ -33,10 +33,9 @@ KeysJoy is built on **[Kontroller](https://github.com/rostopira/kontroller)** by
 - **Bluetooth HID Device profile** — no companion software or drivers needed; works with any OS that supports standard Bluetooth peripherals.
 - **Three-panel landscape layout** — split keyboard flanking a central trackpad, with two draggable vertical dividers and height presets for the keyboard row.
 - **Custom keyboard UI** — responsive 6×6 split-grid keyboard with sticky modifiers, Caps Lock toggle, and Shift-aware key labels. Portrait mode hides the keyboard for full-screen trackpad use.
-- **Gesture detection** — tap, long-press drag, double-tap-to-drag, and two-finger scroll, all with sub-pixel precision and a speed ramp.
-- **Dedicated mouse buttons** — press-and-hold Left, Wheel, and Right for precise text selection and drag operations.
+- **Gesture detection** — tap, long-press drag, double-tap-to-drag, and two-finger scroll, with fractional movement and a short cursor speed ramp.
+- **Portrait mouse buttons** — press-and-hold Left, Wheel, and Right for precise text selection and drag operations.
 - **Toolbar controls** — Bluetooth connection management, device switching, orientation toggle, 5-level mouse/scroll speed presets, system keyboard input forwarding, screen always-on, and auto-reconnect.
-- **Navigation buttons** — Android-style Back, Home, and Task buttons that send Meta-key shortcuts to the host.
 - **Haptic feedback** — tactile vibration on key presses, mouse clicks, and drag activation, with a one-tap toggle.
 - **Multi-device pairing and auto-reconnect** — pair with multiple hosts, switch seamlessly, and auto-reconnect when a host returns in range.
 - **Portrait + Landscape dual-mode** — one-tap switch between full-screen trackpad and three-panel keyboard layout.
@@ -73,7 +72,7 @@ Download the latest APK from the [Releases page](https://github.com/iFeel-is-a-m
   <img src="screenshots/landscape.jpg" alt="KeysJoy Landscape — Three-panel layout with split keyboard, trackpad, and side panel" width="720" />
 </p>
 
-*Three-panel split: left keyboard, central trackpad with mouse buttons, right keyboard.*
+*The current landscape layout uses the full center panel for touch input. The mouse and navigation rows shown in the screenshot are temporarily hidden.*
 
 ---
 
@@ -82,7 +81,7 @@ Download the latest APK from the [Releases page](https://github.com/iFeel-is-a-m
 In portrait orientation, the keyboard panels are hidden and the entire screen becomes a touch surface for cursor control:
 
 - **Full-screen trackpad** — Single-finger movement controls the cursor; multi-finger gestures are fully supported.
-- **Mouse buttons** — Left, Wheel, and Right buttons sit below the trackpad area.
+- **Mouse buttons** — Left, Wheel, and Right buttons sit above the trackpad area.
 - **Toolbar** — All controls remain accessible at the top.
 
 Tap the ⌨️ **Orientation** button to switch between portrait and landscape modes.
@@ -131,7 +130,7 @@ Landscape mode presents the full three-panel layout: split keyboard on both side
 | 3 | `Caps` `A` `S` `D` `F` `G` |
 | 4 | `Shift` `Z` `X` `C` `V` `B` |
 | 5 | `Ctrl` `⌘` `Alt` `Esc` `BkSp` `Del` |
-| 6 | `Space` (×3 wide) `70%` `🖱️` `👋` |
+| 6 | `Space` `Super` `YT` `70%` `🖱️` `👋` |
 
 **Right Panel (6×6 grid)**
 
@@ -148,7 +147,11 @@ Key labels automatically reflect the current Shift state: lowercase when Shift i
 
 ### Keyboard Features
 
-- **Sticky modifiers (Shift, Ctrl, Alt, ⌘, ⌥):** Tap once to activate for the next key only. The button highlights while active. Auto-releases after any non-modifier key is pressed.
+- **Key colors** group letters, numbers, symbols, editing and navigation keys. Selected modifiers and Caps Lock turn blue. Shift changes labels while keeping each key’s base color.
+- **Super** sends Left GUI by itself. The Linux desktop decides what it opens. Use **⌘** for sticky Super combinations.
+- **YT** opens YouTube in a new tab. **Focus Chromium on the computer first.** Bluetooth HID cannot detect which application receives the keys. KeysJoy sends Ctrl+T, waits briefly, types `www.youtube.com` with ABNT2-compatible keys and presses Enter. Keep focus in Chromium until the sequence finishes. Extra YT taps during playback are ignored. Switching devices, disconnecting, leaving the app or changing layouts cancels playback. Tap YT again to restart.
+
+- **Sticky modifiers (Shift, Ctrl, Alt, ⌘, ⌥):** Tap once to activate for the next key only. The button highlights while active. The next regular key consumes the selected modifiers. Super and YT leave them selected for the next regular key.
 - **Caps Lock:** Toggle-lock — each tap flips the state and sends the actual HID CapsLock keycode. Key labels update globally.
 - **👋 / ✋ (Haptic toggle):** Toggles vibration feedback. Persisted.
 - **70% (Height preset):** Cycles keyboard panel height through **100% → 90% → 80% → 70%** → back to 100%. Persisted.
@@ -158,24 +161,27 @@ Key labels automatically reflect the current Shift state: lowercase when Shift i
 
 ### Trackpad — Gestures
 
-The central trackpad translates finger movements into HID mouse reports with sub-pixel precision.
+The portrait touchpad and the center panel in landscape use the same gestures.
 
 | Gesture | Effect |
 |---------|--------|
 | Single tap | Left click |
+| Double tap | Double click |
 | Single-finger move | Cursor movement (with speed ramp — precise for small adjustments, fast for sweeps) |
 | Long press | Click-and-drag |
 | Double-tap-and-hold | Click-and-drag |
 | Two-finger tap | Right click |
-| Two-finger swipe | Scroll (vertical + horizontal) |
+| Two-finger swipe | Scroll vertically or horizontally |
+| Three-finger tap | Ctrl + left click. Place the pointer over a Chromium link and tap with three fingers to request a background tab. Wait briefly before touching the pad again. A new touch cancels a pending click. |
+| Pinch out / in | Zoom in / out with Ctrl + mouse wheel |
 
-On touch-down, wake reports are sent to prevent the host from missing the first movement when in power-saving mode. Gesture discrimination flags prevent conflicting reports (e.g., two-finger scroll won't trigger a ghost right-click on lift).
+Lift all fingers to finish a tap. Once a two-finger scroll starts, you can keep scrolling with the remaining finger if one loses contact. Put the second finger back at any point. Lift both fingers to return to pointer movement.
 
 ---
 
 ### Mouse Buttons
 
-Three dedicated buttons sit below the trackpad in both orientations. They provide precise, press-and-hold control — critical for text selection where tap-and-hold gestures are imprecise.
+The three dedicated buttons sit above the portrait touchpad. In landscape, the touchpad fills the center panel from top to bottom. They provide precise, press-and-hold control — critical for text selection where tap-and-hold gestures are imprecise.
 
 | Button | Behavior |
 |--------|----------|
@@ -195,33 +201,19 @@ KeysJoy employs multiple layers of smoothing for fluid, stutter-free cursor cont
 
 ### Speed Ramp
 
-Cursor movement starts slow and accelerates over a brief period after touch-down. This provides precision for small adjustments while still allowing fast sweeps. The ramp is disabled during drag operations (long-press drag, double-tap drag) for immediate full-speed response. Two-finger scrolling also benefits from the ramp.
+Cursor movement starts slow and accelerates over a brief period after touch-down. This provides precision for small adjustments while still allowing fast sweeps. The ramp is disabled during drag operations (long-press drag, double-tap drag) for immediate full-speed response. Two-finger scrolling spreads bursts over up to three display frames and filters small direction changes on both axes. Two-finger swipes are 15% faster than in the previous build at each speed preset. Held Wheel and cursor speeds are unchanged.
 
 ### Sub-Pixel Precision
 
 Finger deltas are tracked as floating-point values. A HID mouse report is only sent when accumulated movement reaches a full integer — fractional remainders carry forward to the next frame. Without this, slow finger movements would produce visible stutter.
 
-### Multi-Shot Wake
+### Bluetooth wake
 
-Empty HID mouse reports are sent immediately on touch-down to wake the host's Bluetooth HID stack from power saving, eliminating first-movement lag.
+After two seconds of inactivity, the first touch sends one zero-motion report to wake the Bluetooth connection. Subsequent touches go straight to gesture handling.
 
 ### Drag Threshold
 
-A finger must exceed the Android system touch slop distance before a drag gesture is cancelled, preventing tiny unintended shifts from prematurely aborting a drag.
-
----
-
-## Navigation Buttons
-
-Below the mouse buttons (landscape mode), three Android-style navigation buttons send Meta-key shortcuts to the host:
-
-| Button | Shortcut | Typical Effect |
-|--------|----------|----------------|
-| **Back** | `Meta + Esc` | Go back / dismiss dialog |
-| **Home** | `Meta + Enter` | Desktop overview |
-| **Task** | `Meta + Tab` | App switcher |
-
-Each press sends a key-down report immediately, followed by key-release for a clean single-press effect. Haptic feedback fires on each tap.
+Keep the finger within Android’s touch slop until the long press activates. Move to drag and lift to release.
 
 ---
 
@@ -240,7 +232,7 @@ Each panel is constrained to a minimum of 20% and a maximum of 50% of total widt
 
 ## Haptic Feedback
 
-Vibration feedback provides tactile confirmation for: key presses, mouse button presses, drag mode activation, navigation button taps, and height preset toggles.
+Vibration feedback provides tactile confirmation for: key presses, mouse button presses, drag mode activation and height preset toggles.
 
 Use the 👋 / ✋ button on the bottom row of the left keyboard panel to toggle haptics. The setting persists across app restarts.
 
@@ -323,7 +315,7 @@ Alternatively, open the project in Android Studio and run directly on a connecte
 
 ## Usage
 
-1. **Remove old pairings** — In your phone's Bluetooth settings, remove any previous pairings between the phone and the target host (one-time step).
+1. **Try the existing pairing first.** The three-finger shortcut works through Ctrl + left click even if Linux recognizes only two mouse buttons. If Linux still has an outdated HID descriptor and other controls are missing, forget the pairing on both devices and pair again.
 2. **Open KeysJoy** — The app registers as a Bluetooth HID device, advertising under your phone's Bluetooth name.
 3. **Pair from the host** — On your computer, TV, or tablet, search for **your phone's Bluetooth name** and initiate pairing from the host side.
 4. **Accept pairing** — Accept the request on your phone.

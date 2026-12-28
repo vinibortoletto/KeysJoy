@@ -5,6 +5,7 @@ import android.bluetooth.BluetoothHidDevice
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.github.ifeel.keysjoy.BluetoothController
 import android.view.KeyEvent
 import com.github.ifeel.keysjoy.reports.KeyboardReport
 
@@ -13,58 +14,37 @@ open class KeyboardSender(
     val hidDevice: BluetoothHidDevice,
     val host: BluetoothDevice
 ) {
+    private val input = BluetoothController.Input(hidDevice, host)
     val keyboardReport = KeyboardReport()
     private val mainHandler = Handler(Looper.getMainLooper())
 
     companion object {
         const val TAG = "KeyboardSender"
         const val CONSUMER_REPORT_ID = 9
-        private const val KEY_PRESS_RELEASE_DELAY_MS = 50L
     }
 
 
     protected open fun sendKeys() {
-        if (!hidDevice.sendReport(host, KeyboardReport.ID, keyboardReport.bytes)) {
+        if (!input.send(KeyboardReport.ID, keyboardReport.bytes)) {
             Log.e(TAG, "Report wasn't sent")
         }
     }
 
-    /**
-     * Send a single key press with modifier, then auto-release after a short delay.
-     * This is the preferred method for sending key combinations (e.g., Meta+Esc for Back).
-     *
-     * Sends a 3-byte HID keyboard report matching the project's report descriptor:
-     *   byte 0 = modifier mask
-     *   byte 1 = reserved (always 0)
-     *   byte 2 = HID keycode
-     *
-     * After [KEY_PRESS_RELEASE_DELAY_MS], sends an all-zero report to release all keys.
-     *
-     * @param modifier HID modifier byte (e.g., 0x08 = Left GUI)
-     * @param keycode  HID key usage ID (e.g., 0x29 = Esc, 0x28 = Enter, 0x2B = Tab)
-     */
-    fun sendKeyPress(modifier: Int, keycode: Int) {
-        // Reset keyboard report state first
-        keyboardReport.bytes.fill(0)
+    private val playback = KeyPlayback(
+        send = { modifier, code ->
+            keyboardReport.bytes.fill(0)
+            keyboardReport.bytes[0] = modifier.toByte()
+            keyboardReport.bytes[2] = code.toByte()
+            input.send(KeyboardReport.ID, keyboardReport.bytes)
+        },
+        schedule = { task, delay -> mainHandler.postDelayed(task, delay) },
+        remove = { mainHandler.removeCallbacks(it) }
+    )
 
-        // Build report: [modifier, reserved=0, keycode]
-        keyboardReport.bytes[0] = modifier.toByte()
-        keyboardReport.bytes[2] = keycode.toByte()
-
-        // Send key-down report
-        if (!hidDevice.sendReport(host, KeyboardReport.ID, keyboardReport.bytes)) {
-            Log.e(TAG, "sendKeyPress: failed to send key-down " +
-                    "(mod=0x${modifier.toString(16)}, key=0x${keycode.toString(16)})")
-            return
-        }
-        Log.d(TAG, "sendKeyPress: key-down mod=0x${modifier.toString(16)} key=0x${keycode.toString(16)}")
-
-        // Schedule key-up (release all keys)
-        mainHandler.postDelayed({
-            sendNullKeys()
-            Log.d(TAG, "sendKeyPress: key-up released all")
-        }, KEY_PRESS_RELEASE_DELAY_MS)
-    }
+    fun sendKeyPress(modifier: Int, keycode: Int) = playback.press(modifier, keycode)
+    fun openWebsite(site: WebsiteShortcut) = playback.openWebsite(site)
+    fun sendSuper() = playback.superKey()
+    fun cancel() = playback.cancel()
 
     protected open fun customSender(modifier_checked_state: Int) {
         sendKeys()
@@ -82,9 +62,15 @@ open class KeyboardSender(
         if(event.isMetaPressed) keyboardReport.leftGui=true
     }
 
+    fun cancelBackgroundTab() = playback.cancelBackgroundTab()
+    fun openBackgroundTab(mouse: RelativeMouseSender) = playback.openBackgroundTab(mouse)
+
+    fun zoom(mouse: RelativeMouseSender, steps: Int) =
+        playback.withCtrl { mouse.sendScroll(steps, 0) }
+
     fun sendNullKeys() {
         keyboardReport.bytes.fill(0)
-        if (!hidDevice.sendReport(host, KeyboardReport.ID, keyboardReport.bytes)) {
+        if (!input.send(KeyboardReport.ID, keyboardReport.bytes)) {
             Log.e(TAG, "Report wasn't sent")
         }
     }
@@ -96,6 +82,7 @@ open class KeyboardSender(
 
         if(byteKey!=null)
         {
+            if (!cancel()) return false
             setModifiers(event)
             if(event.keyCode== KeyEvent.KEYCODE_AT || event.keyCode== KeyEvent.KEYCODE_POUND || event.keyCode== KeyEvent.KEYCODE_STAR)
             {
@@ -271,7 +258,7 @@ open class KeyboardSender(
      *             Send byteArrayOf(0, 0) to release.
      */
     fun sendConsumerReport(data: ByteArray) {
-        if (!hidDevice.sendReport(host, CONSUMER_REPORT_ID, data)) {
+        if (!input.send(CONSUMER_REPORT_ID, data)) {
             Log.e(TAG, "Consumer report wasn't sent")
         }
     }

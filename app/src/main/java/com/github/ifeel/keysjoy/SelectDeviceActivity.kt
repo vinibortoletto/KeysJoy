@@ -51,9 +51,6 @@ class SelectDeviceActivity : Activity(), KeyEvent.Callback {
     // Current layout mode
     private var isFullKeyboardMode = false
 
-    // Track whether activity was in background (for BT lifecycle re-init)
-    private var wasInBackground = false
-
     private var autoLandscapeEnabled: Boolean = true // default ON
 
     // Haptic feedback toggle (default ON)
@@ -142,24 +139,8 @@ class SelectDeviceActivity : Activity(), KeyEvent.Callback {
     override fun onResume() {
         super.onResume()
         try {
-            // Force full re-init when returning from background
-            if (wasInBackground) {
-                wasInBackground = false
-                Log.i(TAG, "onResume: returning from background, forcing full BT re-init")
-                BluetoothController.btHid = null
-                BluetoothController.hostDevice = null
-                BluetoothController.init(this)
-            } else if (BluetoothController.btHid == null) {
-                Log.i(TAG, "onResume: btHid is null, re-initializing")
-                BluetoothController.init(this)
-            }
-            // Back from background: re-init if no active connection
-            if (BluetoothController.hostDevice == null && BluetoothController.btHid != null) {
-                Log.i(TAG, "onResume: no active connection, forcing re-init")
-                BluetoothController.btHid = null
-                BluetoothController.hostDevice = null
-                BluetoothController.init(this)
-            }
+            // onStart already checks the proxy. Keep a live session and its senders.
+            if (BluetoothController.btHid == null) BluetoothController.init(this)
             // Re-register status listener
             BluetoothController.statusListener = { msg ->
                 runOnUiThread {
@@ -175,9 +156,15 @@ class SelectDeviceActivity : Activity(), KeyEvent.Callback {
         }
     }
 
-    override fun onStop() {
-        super.onStop()
-        wasInBackground = true
+    private fun cancelInput() {
+        viewListener?.reset()
+        rMouseSender?.releaseButtons()
+        rKeyboardSender?.cancel()
+    }
+
+    override fun onPause() {
+        cancelInput()
+        super.onPause()
     }
 
     // -----------------------------------------------------------------------
@@ -249,6 +236,7 @@ class SelectDeviceActivity : Activity(), KeyEvent.Callback {
     // -----------------------------------------------------------------------
 
     private fun loadSimpleMode() {
+        cancelInput()
         isFullKeyboardMode = false
 
         setContentView(R.layout.activity_select_device_simple)
@@ -323,23 +311,23 @@ class SelectDeviceActivity : Activity(), KeyEvent.Callback {
 
         simpleTrackpad = findViewById(R.id.simple_trackpad_touch)
 
-        // Set middle button text to "Wheel" (same as landscape mode)
+        // Set middle button text to "Wheel"
         findViewById<Button>(R.id.btn_mouse_middle).text = "Wheel"
 
         // Show mouse buttons bar (hidden by default in XML)
         findViewById<android.widget.LinearLayout>(R.id.mouse_buttons_bar)?.visibility = View.VISIBLE
 
-        // --- Mouse three-button bar (mirrors setupConnectedUI for landscape mode) ---
+        // --- Mouse three-button bar ---
         findViewById<Button>(R.id.btn_mouse_left).setOnTouchListener { v, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     if (hapticEnabled) v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    viewListener?.setButtonHeld(true)
+                    viewListener?.setButtonHeld(true, left = true)
                     rMouseSender?.sendLeftClickOn()
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    viewListener?.setButtonHeld(false)
+                    viewListener?.setButtonHeld(false, left = true)
                     rMouseSender?.sendLeftClickOff()
                     true
                 }
@@ -367,10 +355,12 @@ class SelectDeviceActivity : Activity(), KeyEvent.Callback {
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     if (hapticEnabled) v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    viewListener?.setButtonHeld(true, left = false)
                     rMouseSender?.sendRightClickOn()
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    viewListener?.setButtonHeld(false, left = false)
                     rMouseSender?.sendRightClickOff()
                     true
                 }
@@ -389,8 +379,10 @@ class SelectDeviceActivity : Activity(), KeyEvent.Callback {
         }
 
         // If already connected, init trackpad in simple mode too
-        if (BluetoothController.btHid != null && BluetoothController.hostDevice != null) {
-            setupSimpleModeTouch(BluetoothController.btHid!!, BluetoothController.hostDevice!!)
+        val hid = BluetoothController.btHid
+        val host = BluetoothController.hostDevice
+        if (hid != null && host != null) {
+            setupSimpleModeTouch(hid, host)
         }
 
         // Restore screen-on state
@@ -422,8 +414,8 @@ class SelectDeviceActivity : Activity(), KeyEvent.Callback {
         btnBtStatus?.setOnClickListener {
             if (BluetoothController.hostDevice != null) {
                 // Connected → disconnect
+                cancelInput()
                 BluetoothController.btHid?.disconnect(BluetoothController.hostDevice)
-                BluetoothController.hostDevice = null
                 updateBtIcon()
                 Toast.makeText(this, "Disconnected", Toast.LENGTH_SHORT).show()
             } else {
@@ -527,11 +519,13 @@ class SelectDeviceActivity : Activity(), KeyEvent.Callback {
     }
 
     private fun setupSimpleModeTouch(hidDevice: BluetoothHidDevice, host: BluetoothDevice) {
+        cancelInput()
         val sender = RelativeMouseSender(hidDevice, host)
         rMouseSender = sender
-        rKeyboardSender = KeyboardSender(hidDevice, host)
+        val keyboard = KeyboardSender(hidDevice, host)
+        rKeyboardSender = keyboard
 
-        val vListener = ViewListener(hidDevice, host, sender).also {
+        val vListener = ViewListener(requireNotNull(simpleTrackpad), sender, keyboard) { hapticEnabled }.also {
             it.mouseSpeed = currentSpeedLevel.mouse
             it.scrollSpeed = currentSpeedLevel.scroll
         }
@@ -558,6 +552,7 @@ class SelectDeviceActivity : Activity(), KeyEvent.Callback {
     // -----------------------------------------------------------------------
 
     private fun loadFullKeyboardMode() {
+        cancelInput()
         isFullKeyboardMode = true
         try {
             setContentView(R.layout.activity_select_device_landscape)
@@ -592,9 +587,10 @@ class SelectDeviceActivity : Activity(), KeyEvent.Callback {
         (contentLayout.getChildAt(4).layoutParams as? android.widget.LinearLayout.LayoutParams)?.weight = rightWeight
         contentLayout.requestLayout()
 
-        // Wheel button (hold to enter wheel/scroll mode)
+        /* Landscape controls temporarily disabled.
         val wheelBtn = findViewById<Button>(R.id.btn_mouse_middle)
         wheelBtn.text = "Wheel"
+        */
 
         // Apply initial height preset (deferred to after layout)
         val initPercent = heightPresets[currentHeightIndex]
@@ -619,7 +615,11 @@ class SelectDeviceActivity : Activity(), KeyEvent.Callback {
         // Always show keyboard panels (even without BT connection)
         val hidDevice = BluetoothController.btHid
         val host = BluetoothController.hostDevice
-        keyboardHelper = KeyboardPanelHelper(this, hidDevice, host, hapticEnabled)
+        if (hidDevice != null && host != null) {
+            setupConnectedUI(hidDevice, host)
+            return
+        }
+        keyboardHelper = KeyboardPanelHelper(this, null, hapticEnabled)
         keyboardHelper!!.onPortraitRequested = {
             runOnUiThread {
                 requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
@@ -633,10 +633,6 @@ class SelectDeviceActivity : Activity(), KeyEvent.Callback {
         keyboardHelper!!.buildKeyboard(rightGrid, KeyLayouts.RIGHT_PANEL)
         configureHapticButton(leftGrid)
         configureHeightButton(leftGrid)
-
-        if (hidDevice != null && host != null) {
-            setupConnectedUI(hidDevice, host)
-        }
         } catch (e: Throwable) {
             Log.e(TAG, "loadFullKeyboardMode failed", e)
             showError("Keyboard mode init failed", e)
@@ -674,10 +670,11 @@ class SelectDeviceActivity : Activity(), KeyEvent.Callback {
             // Register sender callback — fires immediately if already connected,
             // or later when a device connects (on binder thread → runOnUiThread)
             BluetoothController.getSender { hidDevice, host ->
-                Log.i(TAG, "getSender callback: device connected")
+                val session = BluetoothController.session
                 runOnUiThread {
+                    if (isDestroyed || session !== BluetoothController.session ||
+                        host != BluetoothController.hostDevice || hidDevice !== BluetoothController.btHid) return@runOnUiThread
                     Toast.makeText(this, "Connected: ${host.name}", Toast.LENGTH_SHORT).show()
-                    rKeyboardSender = KeyboardSender(hidDevice, host)
                     if (isFullKeyboardMode) {
                         setupConnectedUI(hidDevice, host)
                     } else {
@@ -690,6 +687,8 @@ class SelectDeviceActivity : Activity(), KeyEvent.Callback {
             BluetoothController.getDisconnector {
                 Log.i(TAG, "getDisconnector callback: device disconnected")
                 runOnUiThread {
+                    if (isDestroyed || BluetoothController.hostDevice != null) return@runOnUiThread
+                    cancelInput()
                     Toast.makeText(this, "Bluetooth disconnected", Toast.LENGTH_SHORT).show()
                     rMouseSender = null
                     rKeyboardSender = null
@@ -709,6 +708,7 @@ class SelectDeviceActivity : Activity(), KeyEvent.Callback {
     }
 
     override fun onDestroy() {
+        cancelInput()
         super.onDestroy()
         BluetoothController.stopAutoReconnect()
         BluetoothController.statusListener = null
@@ -723,6 +723,9 @@ class SelectDeviceActivity : Activity(), KeyEvent.Callback {
      * mouse sender, keyboard panels, trackpad gestures, mouse buttons, nav buttons.
      */
     private fun setupConnectedUI(hidDevice: BluetoothHidDevice, host: BluetoothDevice) {
+        cancelInput()
+        val keyboard = KeyboardSender(hidDevice, host)
+        rKeyboardSender = keyboard
         try {
             // Clear the trackpad hint text and click listener once connected
             trackpad?.text = ""
@@ -733,7 +736,7 @@ class SelectDeviceActivity : Activity(), KeyEvent.Callback {
             rMouseSender = sender
 
             // --- Keyboard panels ---
-            val kbHelper = KeyboardPanelHelper(this, hidDevice, host, hapticEnabled)
+            val kbHelper = KeyboardPanelHelper(this, keyboard, hapticEnabled)
             kbHelper.onPortraitRequested = {
                 runOnUiThread {
                     requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
@@ -753,7 +756,7 @@ class SelectDeviceActivity : Activity(), KeyEvent.Callback {
             configureHeightButton(leftGrid)
 
             // --- Trackpad: gesture detection + relative mouse movement ---
-            val vListener = ViewListener(hidDevice, host, sender).also {
+            val vListener = ViewListener(requireNotNull(trackpad), sender, keyboard) { hapticEnabled }.also {
                 it.mouseSpeed = currentSpeedLevel.mouse
                 it.scrollSpeed = currentSpeedLevel.scroll
             }
@@ -773,18 +776,19 @@ class SelectDeviceActivity : Activity(), KeyEvent.Callback {
                 true
             }
 
+            /* Landscape mouse and navigation bars temporarily disabled.
             // --- Mouse three-button bar ---
             findViewById<Button>(R.id.btn_mouse_left).setOnTouchListener { v, event ->
                 when (event.action) {
                     MotionEvent.ACTION_DOWN -> {
                         if (hapticEnabled) v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                        viewListener?.setButtonHeld(true)
-                        sender.sendLeftClickOn()
+                        viewListener?.setButtonHeld(true, left = true)
+                        rMouseSender?.sendLeftClickOn()
                         true
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        viewListener?.setButtonHeld(false)
-                        sender.sendLeftClickOff()
+                        viewListener?.setButtonHeld(false, left = true)
+                        rMouseSender?.sendLeftClickOff()
                         true
                     }
                     else -> false
@@ -811,11 +815,13 @@ class SelectDeviceActivity : Activity(), KeyEvent.Callback {
                 when (event.action) {
                     MotionEvent.ACTION_DOWN -> {
                         if (hapticEnabled) v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                        sender.sendRightClickOn()
+                        viewListener?.setButtonHeld(true, left = false)
+                        rMouseSender?.sendRightClickOn()
                         true
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        sender.sendRightClickOff()
+                        viewListener?.setButtonHeld(false, left = false)
+                        rMouseSender?.sendRightClickOff()
                         true
                     }
                     else -> false
@@ -847,6 +853,7 @@ class SelectDeviceActivity : Activity(), KeyEvent.Callback {
                     ?: Toast.makeText(this, "Not connected", Toast.LENGTH_SHORT).show()
             }
 
+            */
             Log.i(TAG, "setupConnectedUI: all components initialized")
         } catch (e: Throwable) {
             showError("UI init failed after connect", e)
@@ -1060,6 +1067,7 @@ class SelectDeviceActivity : Activity(), KeyEvent.Callback {
             if (idx in 0 until devices.size) {
                 val targetDevice = devices[idx]
                 if (targetDevice.address != currentHost?.address) {
+                    cancelInput()
                     BluetoothController.switchTo(targetDevice)
                     Toast.makeText(this, "Switching to ${targetDevice.name}...", Toast.LENGTH_SHORT).show()
                 }

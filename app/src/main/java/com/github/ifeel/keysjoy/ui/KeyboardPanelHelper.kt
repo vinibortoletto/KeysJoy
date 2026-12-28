@@ -1,10 +1,7 @@
 package com.github.ifeel.keysjoy.ui
 
-import android.bluetooth.BluetoothHidDevice
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
-import android.util.Log
+import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
@@ -12,7 +9,22 @@ import android.widget.Button
 import android.widget.GridLayout
 import android.widget.TextView
 import com.github.ifeel.keysjoy.R
-import com.github.ifeel.keysjoy.reports.KeyboardReport
+import com.github.ifeel.keysjoy.senders.KeyboardSender
+import com.github.ifeel.keysjoy.senders.WebsiteShortcut
+
+enum class KeyCategory(val color: Int) {
+    LETTER(R.color.key_letter),
+    NUMBER(R.color.key_number),
+    SYMBOL(R.color.key_symbol),
+    MODIFIER(R.color.key_modifier_bg),
+    NAVIGATION(R.color.key_navigation),
+    EDITING(R.color.key_editing),
+    ESCAPE(R.color.key_escape),
+    SPACE(R.color.key_space),
+    CONTROL(R.color.key_control),
+    LAUNCHER(R.color.key_launcher),
+    YOUTUBE(R.color.key_youtube)
+}
 
 /**
  * Definition of a single keyboard key.
@@ -30,8 +42,23 @@ data class KeyDef(
     val modifierId: Int = 0,
     val colSpan: Int = 1,
     val isSpecial: Boolean = false,
-    val specialAction: String? = null
-)
+    val specialAction: String? = null,
+    val website: WebsiteShortcut? = null,
+    val category: KeyCategory = when {
+        isModifier -> KeyCategory.MODIFIER
+        isSpecial -> KeyCategory.CONTROL
+        hidCode in 0x04..0x1D -> KeyCategory.LETTER
+        hidCode in 0x1E..0x27 -> KeyCategory.NUMBER
+        hidCode == 0x29 -> KeyCategory.ESCAPE
+        hidCode == 0x2C -> KeyCategory.SPACE
+        hidCode in 0x4F..0x52 || hidCode == 0x4A || hidCode == 0x4D -> KeyCategory.NAVIGATION
+        hidCode == 0x28 || hidCode in 0x2A..0x2B || hidCode == 0x4C -> KeyCategory.EDITING
+        else -> KeyCategory.SYMBOL
+    }
+) {
+    fun highlighted(state: ModifierState, capsLock: Boolean): Boolean =
+        isModifier && if (hidCode == 0x39) capsLock else state.isActive(modifierId)
+}
 
 /**
  * Complete key layout definitions for left and right keyboard panels.
@@ -87,7 +114,11 @@ object KeyLayouts {
         ),
         // Row 6
         listOf(
-            KeyDef("Space", 0x2C, colSpan = 3),  // Space spans first 3 columns
+            KeyDef("Space", 0x2C),
+            KeyDef("Super", 0, isSpecial = true, specialAction = "launcher", category = KeyCategory.LAUNCHER),
+            WebsiteShortcut.sites.first().let {
+                KeyDef(it.label, 0, isSpecial = true, website = it, category = KeyCategory.YOUTUBE)
+            },
             KeyDef("70%", 0, isSpecial = true, specialAction = "height_toggle"),  // col4: height preset
             KeyDef("🖱️", 0, isSpecial = true, specialAction = "portrait"),
             KeyDef("👋", 0, isSpecial = true, specialAction = "haptic_toggle")
@@ -153,46 +184,12 @@ object KeyLayouts {
     )
 }
 
-/**
- * Helper class responsible for building keyboard panels and handling key events.
- *
- * Constructs a 6×6 GridLayout from KeyDef lists, manages modifier key visual state,
- * and sends HID keyboard reports via BluetoothHidDevice.
- *
- * ## Relationship with KeyboardSender
- *
- * This class and [com.github.ifeel.keysjoy.senders.KeyboardSender] serve different
- * input paths and are intentionally independent:
- *
- * - **KeyboardSender**: Handles external physical keyboard events (Android KeyEvent → HID report).
- *   It maintains its own key state tracking for modifier keys pressed on the external keyboard.
- *
- * - **KeyboardPanelHelper**: Handles on-screen virtual keyboard buttons (raw HID usage codes →
- *   HID report). It maintains its own [ModifierState] for toggle-lock modifier keys on the
- *   virtual keyboard.
- *
- * Both send reports to the same [BluetoothHidDevice] but do not interfere because:
- * 1. They serve different input sources (external keyboard vs. on-screen keyboard)
- * 2. Their modifier states are independent (a physical Shift press does not affect the
- *    virtual Shift toggle lock, and vice versa)
- * 3. Each HID report fully specifies the current modifier byte, so consecutive reports
- *    from different sources do not leave stale modifier bits
- *
- * @param context   Android context for resource access
- * @param hidDevice Bluetooth HID device for sending reports
- * @param host      Connected Bluetooth host device
- */
+/** Sticky keys belong to the panel. All keyboard reports share one sender per host. */
 class KeyboardPanelHelper(
     private val context: Context,
-    private val hidDevice: BluetoothHidDevice?,
-    private val host: android.bluetooth.BluetoothDevice?,
+    private val sender: KeyboardSender?,
     var hapticEnabled: Boolean = true
 ) {
-    companion object {
-        private const val TAG = "KeyboardPanelHelper"
-        private const val KEY_RELEASE_DELAY_MS = 50L
-    }
-
     /** Callback invoked when the user presses the "Port" (portrait) special key */
     var onPortraitRequested: (() -> Unit)? = null
 
@@ -201,7 +198,6 @@ class KeyboardPanelHelper(
 
     private val modifierState = ModifierState()
     private var capsLockActive: Boolean = false
-    private val mainHandler = Handler(Looper.getMainLooper())
 
     /** Map from button view to its KeyDef for visual state updates */
     private val keyButtonMap = mutableMapOf<View, KeyDef>()
@@ -235,16 +231,19 @@ class KeyboardPanelHelper(
     private fun createKeyButton(keyDef: KeyDef): Button {
         return Button(context).apply {
             text = keyDef.label
+            setSingleLine()
             textSize = if (keyDef.label.length > 2) 10f else 13f
             setTextColor(context.resources.getColor(R.color.key_normal_text, null))
             gravity = Gravity.CENTER
             isAllCaps = false
             setPadding(2, 2, 2, 2)
-            // Set initial background based on key type
-            background = when {
-                keyDef.isSpecial -> context.resources.getDrawable(R.drawable.key_button_modifier, null)
-                keyDef.isModifier -> context.resources.getDrawable(R.drawable.key_button_modifier, null)
-                else -> context.resources.getDrawable(R.drawable.key_button_normal, null)
+            if (keyDef.label.length > 2) {
+                setAutoSizeTextTypeUniformWithConfiguration(6, 10, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+            }
+            // Recolor only the resting shape. Keep the XML pressed shape and borders.
+            backgroundTintList = null
+            background = context.getDrawable(R.drawable.key_button_normal)!!.mutate().also {
+                (it.current as GradientDrawable).setColor(context.getColor(keyDef.category.color))
             }
 
             // Haptic toggle button emoji reflects current state
@@ -288,7 +287,7 @@ class KeyboardPanelHelper(
             return
         }
         if (keyDef.isModifier) {
-            handleModifierKey(keyDef, button)
+            handleModifierKey(keyDef)
         } else {
             handleRegularKey(keyDef)
         }
@@ -299,44 +298,13 @@ class KeyboardPanelHelper(
      * A single press activates the modifier for the next regular key only.
      * Pressing again while active cancels the sticky state.
      */
-    private fun handleModifierKey(keyDef: KeyDef, button: Button) {
+    private fun handleModifierKey(keyDef: KeyDef) {
         // Caps Lock: send HID keycode as toggle (not a sticky modifier)
         if (keyDef.label == "Caps") {
-            val device = hidDevice ?: return
-            val btHost = host ?: return
-
+            if (sender?.sendKeyPress(0, keyDef.hidCode) != true) return
             capsLockActive = !capsLockActive
-
-            // Send CapsLock keycode (press)
-            val report = byteArrayOf(0, 0, keyDef.hidCode.toByte())
-            device.sendReport(btHost, KeyboardReport.ID, report)
-
-            // Release after delay
-            mainHandler.postDelayed({
-                device.sendReport(btHost, KeyboardReport.ID, byteArrayOf(0, 0, 0))
-            }, KEY_RELEASE_DELAY_MS)
-
-            button.background = if (capsLockActive) {
-                context.resources.getDrawable(R.drawable.key_button_hold, null)
-            } else {
-                context.resources.getDrawable(R.drawable.key_button_modifier, null)
-            }
-            refreshKeyLabels()
-            return
-        }
-
-        val wasActive = modifierState.isActive(keyDef.modifierId)
-
-        if (wasActive) {
-            // Already active → release (cancel sticky)
-            modifierState.toggle(keyDef.modifierId)
-            button.background = context.resources.getDrawable(R.drawable.key_button_modifier, null)
-            Log.d(TAG, "Modifier ${keyDef.label} sticky cancelled")
         } else {
-            // Activate as sticky (one-shot)
             modifierState.toggle(keyDef.modifierId)
-            button.background = context.resources.getDrawable(R.drawable.key_button_hold, null)
-            Log.d(TAG, "Modifier ${keyDef.label} sticky activated")
         }
         refreshKeyLabels()
     }
@@ -366,42 +334,10 @@ class KeyboardPanelHelper(
      * Send a regular key: construct HID report, send via Bluetooth.
      */
     private fun handleRegularKey(keyDef: KeyDef) {
-        val device = hidDevice ?: run {
-            Log.w(TAG, "Cannot send key: HID device is null (not connected)")
-            return
-        }
-        val btHost = host ?: run {
-            Log.w(TAG, "Cannot send key: host device is null")
-            return
-        }
-
-        val modifierByte = modifierState.toModifierByte()
-        val keyCodeByte = keyDef.hidCode.toByte()
-
-        // Create keyboard report: [modifier, reserved, keycode]
-        val report = byteArrayOf(modifierByte.toByte(), 0, keyCodeByte)
-
-        // Send key-down report
-        if (!device.sendReport(btHost, KeyboardReport.ID, report)) {
-            Log.e(TAG, "Failed to send key-down report")
-            return
-        }
-
-        Log.d(TAG, "Sent key: ${keyDef.label} (HID 0x${keyDef.hidCode.toString(16)}) mod=0x${modifierByte.toString(16)}")
+        if (sender?.sendKeyPress(modifierState.toModifierByte(), keyDef.hidCode) != true) return
 
         // Auto-release all sticky modifiers after sending the key
         if (modifierState.hasAnyActive()) {
-            // Reset all modifier button backgrounds first
-            // Caps Lock is a toggle-lock (not sticky) — keep it active if locked
-            for ((view, def) in keyButtonMap) {
-                if (def.isModifier) {
-                    view.background = if (def.label == "Caps" && capsLockActive) {
-                        context.resources.getDrawable(R.drawable.key_button_hold, null)
-                    } else {
-                        context.resources.getDrawable(R.drawable.key_button_modifier, null)
-                    }
-                }
-            }
             // Clear all modifier states
             modifierState.leftCtrl = false
             modifierState.leftShift = false
@@ -410,22 +346,18 @@ class KeyboardPanelHelper(
             // Update key labels (e.g., Shift released → lowercase)
             refreshKeyLabels()
         }
-
-        // Schedule key release
-        val releaseReport = byteArrayOf(0, 0, 0)
-
-        mainHandler.postDelayed({
-            if (!device.sendReport(btHost, KeyboardReport.ID, releaseReport)) {
-                Log.e(TAG, "Failed to send key-up report for ${keyDef.label}")
-            }
-        }, KEY_RELEASE_DELAY_MS)
     }
 
     /**
      * Handle special action keys (portrait switch, haptic toggle, etc.).
      */
     private fun handleSpecialKey(keyDef: KeyDef, button: Button) {
+        keyDef.website?.let {
+            sender?.openWebsite(it)
+            return
+        }
         when (keyDef.specialAction) {
+            "launcher" -> sender?.sendSuper()
             "portrait" -> {
                 onPortraitRequested?.invoke()
             }
@@ -447,7 +379,14 @@ class KeyboardPanelHelper(
         val shiftActive = modifierState.leftShift
         for ((view, keyDef) in keyButtonMap) {
             if (keyDef.isSpecial || keyDef.specialAction != null) continue
-            if (!keyDef.isModifier && view is Button) {
+            if (keyDef.isModifier) {
+                val active = keyDef.highlighted(modifierState, capsLockActive)
+                if (view.isSelected != active) {
+                    view.isSelected = active
+                    view.setBackgroundResource(if (active) R.drawable.key_button_hold
+                        else R.drawable.key_button_modifier)
+                }
+            } else if (view is Button) {
                 view.text = getShiftedLabel(keyDef.label, shiftActive, capsLockActive)
             }
         }

@@ -27,6 +27,12 @@ inline class ScrollableTrackpadMouseReport (
                 bytes[0] and 0b101
         }
 
+        var middleButton: Boolean
+        get() = bytes[0] and 0b100 != 0.toByte()
+        set(value) {
+            bytes[0] = if (value) bytes[0] or 0b100 else bytes[0] and 0b011
+        }
+
         var dxLsb: Byte
         get() = bytes[1]
         set(value) { bytes[1] = value }

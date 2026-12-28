@@ -21,7 +21,6 @@ object BluetoothController: BluetoothHidDevice.Callback(), BluetoothProfile.Serv
         try {
             Log.i("setfirst","setfirst")
             super.onSetReport(device, type, id, data)
-            Log.i("setreport","this $device and $type and $id and $data")
         } catch (e: Throwable) {
             Log.e(TAG, "onSetReport crash", e)
         }
@@ -52,8 +51,29 @@ object BluetoothController: BluetoothHidDevice.Callback(), BluetoothProfile.Serv
         BluetoothAdapter.getDefaultAdapter()
             ?: throw IllegalStateException("BluetoothAdapter unavailable")
     }
-    var btHid: BluetoothHidDevice? = null
-    var hostDevice: BluetoothDevice? = null
+    @Volatile var btHid: BluetoothHidDevice? = null
+    @Volatile var session = Any()
+        private set
+    @Volatile var hostDevice: BluetoothDevice? = null
+        set(value) {
+            if (field != value) session = Any()
+            field = value
+        }
+
+    // A reconnect to the same address must never revive a queued key or gesture.
+    class Input(val hid: BluetoothHidDevice, val host: BluetoothDevice) {
+        private val token = session
+        fun send(id: Int, bytes: ByteArray): Boolean {
+            if (token !== session || hid !== btHid || host != hostDevice) return false
+            return try {
+                hid.sendReport(host, id, bytes)
+            } catch (_: RuntimeException) {
+                Log.w(TAG, "HID report unavailable")
+                false
+            }
+        }
+    }
+
     var autoPairFlag = false
 
     var statusListener: ((String) -> Unit)? = null
@@ -137,13 +157,13 @@ object BluetoothController: BluetoothHidDevice.Callback(), BluetoothProfile.Serv
     }
 
     fun getSender(callback: (BluetoothHidDevice, BluetoothDevice)->Unit) {
+        deviceListener = callback
         btHid?.let { hidd ->
             hostDevice?.let { host ->
                 callback(hidd, host)
                 return
             }
         }
-        deviceListener = callback
     }
 
 
@@ -159,8 +179,11 @@ object BluetoothController: BluetoothHidDevice.Callback(), BluetoothProfile.Serv
     override fun onServiceDisconnected(profile: Int) {
         try {
             Log.e(TAG, "Service disconnected!")
-            if (profile == BluetoothProfile.HID_DEVICE)
+            if (profile == BluetoothProfile.HID_DEVICE) {
                 btHid = null
+                hostDevice = null
+                disconnectListener?.invoke()
+            }
             updateStatus("BT service disconnected")
         } catch (e: Throwable) {
             Log.e(TAG, "onServiceDisconnected crash", e)
@@ -232,20 +255,23 @@ object BluetoothController: BluetoothHidDevice.Callback(), BluetoothProfile.Serv
                     deviceListener?.invoke(btHid!!, device)
                     updateStatus("Connected: ${device.name}")
 
-                    //deviceListener = null
                 } else {
                     Log.e(TAG, "Device not connected")
                 }
-            } else {
+            } else if (state == BluetoothProfile.STATE_DISCONNECTED ||
+                state == BluetoothProfile.STATE_DISCONNECTING) {
+                if (hostDevice != null && device != hostDevice) return
+                val hadHost = hostDevice != null
                 hostDevice = null
+                if (hadHost) disconnectListener?.invoke()
+                if (state != BluetoothProfile.STATE_DISCONNECTED) return
                 val toSwitch = targetSwitchDevice
                 if (toSwitch != null) {
                     targetSwitchDevice = null
                     Log.i(TAG, "Switching to device: ${toSwitch.name}")
                     updateStatus("Switching...")
                     btHid?.connect(toSwitch)
-                } else if (state == BluetoothProfile.STATE_DISCONNECTED) {
-                    disconnectListener?.invoke()
+                } else {
                     updateStatus("Disconnected, waiting...")
                     if (autoPairFlag && mpluggedDevice != null) {
                         Log.i(TAG, "Device disconnected, starting auto-reconnect loop")
@@ -281,6 +307,10 @@ object BluetoothController: BluetoothHidDevice.Callback(), BluetoothProfile.Serv
                     }
                 }
             } else {
+                if (hostDevice != null) {
+                    hostDevice = null
+                    disconnectListener?.invoke()
+                }
                 updateStatus("HID app unregistered, re-registering...")
                 btHid?.let { hid ->
                     try {
